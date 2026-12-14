@@ -86,6 +86,7 @@ worker handles across controller failure and records remaining policy choices.
 
 ## Documentation
 
+- [Private Jobs workspace and read-only reconciliation](docs/JOBS_WORKSPACE.md)
 - [Architecture and adapter contract](docs/ARCHITECTURE.md)
 - [Deployment instructions and production gates](docs/DEPLOYMENT.md)
 - [Own-instance setup](docs/SETUP.md)
