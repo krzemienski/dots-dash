@@ -127,12 +127,15 @@ def suggest(view, binary, model):
                     for line in proc.stdout.splitlines()
                     if line.strip()
                 ]
-                if proc.returncode == 0 and any(
-                    e.get("type") == "turn.completed" for e in events
+                if (
+                    proc.returncode == 0
+                    and all(isinstance(e, dict) for e in events)
+                    and any(e.get("type") == "turn.completed" for e in events)
                 ):
                     r = json.loads(output.read_text())
                     if (
-                        set(r) == set(SCHEMA["required"])
+                        isinstance(r, dict)
+                        and set(r) == set(SCHEMA["required"])
                         and r["classification"] in LABELS
                         and r["confidence"] in ("low", "medium", "high")
                     ):
