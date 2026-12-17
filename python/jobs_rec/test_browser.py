@@ -283,10 +283,20 @@ class JobsBrowser(unittest.TestCase):
                     page.screenshot(
                         path=str(Path(evidence) / ("desk-" + str(width) + ".png"))
                     )
-                page.get_by_role("button", name="Coverage · Gaps").click()
+                coverage = page.get_by_role("button", name="Coverage · Gaps")
+                coverage.focus()
+                page.keyboard.press("Enter")
                 for state in ("Offline", "Partial", "Stale", "Unknown"):
                     expect(page.get_by_role("dialog")).to_contain_text(state)
                 page.get_by_role("button", name="Back", exact=True).click()
+                expect(coverage).to_be_focused()
+                if width < 760:
+                    banner = page.get_by_role("button", name="Source gap", exact=False)
+                    banner.focus()
+                    page.keyboard.press("Enter")
+                    expect(page.get_by_role("dialog")).to_contain_text("Offline")
+                    page.keyboard.press("Escape")
+                    expect(banner).to_be_focused()
                 page.get_by_role("link", name="Jobs", exact=True).click()
                 page.get_by_label("State", exact=True).select_option("needs-you")
                 self.assertIn("state=needs-you", page.url)
@@ -314,6 +324,7 @@ class JobsBrowser(unittest.TestCase):
                 expect(page.get_by_label("State", exact=True)).to_have_value(
                     "needs-you"
                 )
+                expect(button).to_be_focused()
                 self.assertAlmostEqual(before, page.evaluate("scrollY"), delta=2)
                 self.assertTrue(
                     page.evaluate("document.documentElement.scrollWidth<=innerWidth")

@@ -34,7 +34,7 @@ const accounts = [
 ];
 let data = null,
 	projection = null,
-	opener = null,
+	openerKey = null,
 	timer = null,
 	pageLimit = 75,
 	renderVersion = 0;
@@ -169,9 +169,9 @@ function navigation() {
 		n.append(a);
 	});
 }
-function openDetail(id) {
+function openDetail(id, focusKey) {
 	previousScroll = scrollY;
-	opener = document.activeElement;
+	openerKey = focusKey;
 	history.replaceState({ scroll: previousScroll }, "");
 	const u = new URL(location.href);
 	u.searchParams.set("detail", id);
@@ -196,19 +196,20 @@ addEventListener("popstate", () => {
 	const y = history.state?.scroll ?? previousScroll;
 	render();
 	requestAnimationFrame(() => {
-		(
-			main.querySelector('[data-record="' + opener?.dataset.record + '"]') ||
-			opener
-		)?.focus({ preventScroll: true });
+		if (openerKey && !dialog.open) {
+			main
+				.querySelector('[data-record="' + CSS.escape(openerKey) + '"]')
+				?.focus({ preventScroll: true });
+		}
 		scrollTo(0, y);
 	});
 });
 function header(title) {
 	main.append(el("h1", title));
 }
-function detailButton(id, label = "Details") {
-	const b = btn(label, () => openDetail(id));
-	b.dataset.record = id;
+function detailButton(id, label = "Details", cls = "", focusKey = id) {
+	const b = btn(label, () => openDetail(id, focusKey), cls);
+	b.dataset.record = focusKey;
 	return b;
 }
 function row(title, description, meta, submeta, ...controls) {
@@ -239,9 +240,9 @@ function coverage() {
 			) || "Unknown";
 		if (account === "Dashboard publish") s = "staged";
 		group.append(
-			btn(
+			detailButton(
+				"coverage-" + slug(account),
 				account + " · " + s,
-				() => openDetail("coverage-" + slug(account)),
 				"pill " + healthClass(s),
 			),
 		);
@@ -271,9 +272,9 @@ function desk() {
 		box(
 			"meta",
 			el("span", "Last reconciled " + stamp(data.last_reconciled), "muted"),
-			btn(
+			detailButton(
+				"coverage-all",
 				completeness() ? "Coverage · Covered" : "Coverage · Gaps",
-				() => openDetail("coverage-all"),
 				"pill",
 			),
 		),
@@ -301,10 +302,11 @@ function desk() {
 		projection?.coverage.find((c) => c.status === "Partial");
 	if (gap)
 		main.append(
-			btn(
+			detailButton(
+				"coverage-" + slug(gap.account),
 				"Source gap · " + gap.account + " " + gap.status,
-				() => openDetail("coverage-" + slug(gap.account)),
 				"source-gap attention",
+				"source-gap",
 			),
 		);
 	main.append(el("h2", "Needs you"));
