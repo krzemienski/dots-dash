@@ -220,6 +220,82 @@ def review(db, p):
         return {"saved": True, "entry": c, "batch": new}
 
 
+def assemble_snapshot(
+    root,
+    since,
+    until,
+    owner,
+    *,
+    source=None,
+    metadata=None,
+    linkedin_config=None,
+    provider_pages=None,
+    google_config=None,
+):
+    """Use the same source assembly for manual and scheduled snapshots."""
+    raw = read(source) if source else desktop(root.resolve(), since, until)
+    if metadata:
+        meta = read(metadata)
+        require(
+            meta.get("version") == 1
+            and meta.get("owner") == owner
+            and (meta.get("since"), meta.get("until")) == (since, until),
+            "Metadata owner or range mismatch",
+        )
+        from model import SCOPES
+
+        accounts = set(SCOPES) - {"Desktop Jobs"}
+        require(
+            not meta.get("opportunities")
+            and isinstance(meta["bindings"], dict)
+            and set(meta["bindings"]) <= accounts
+            and isinstance(meta["communications"], list)
+            and isinstance(meta["coverage"], list)
+            and all(r["account"] in accounts for r in meta["coverage"])
+            and all(r["account"] in accounts for r in meta["communications"]),
+            "Invalid metadata sources",
+        )
+        # Do not let a second collector silently replace an account binding.
+        scopes = {(r["account"], r["scope"]) for r in raw["coverage"]}
+        imported_scopes = {(r["account"], r["scope"]) for r in meta["coverage"]}
+        require(not scopes & imported_scopes, "Overlapping metadata scope")
+        for account, binding in meta["bindings"].items():
+            require(
+                account not in raw["bindings"] or raw["bindings"][account] == binding,
+                "Conflicting metadata account binding",
+            )
+        raw["bindings"].update(meta["bindings"])
+        raw["communications"].extend(meta["communications"])
+        raw["coverage"].extend(meta["coverage"])
+    if linkedin_config:
+        from linkedin import collect_visible
+
+        require(
+            not any(r["account"] == "LinkedIn" for r in raw["coverage"]),
+            "Overlapping LinkedIn collectors",
+        )
+        collect_visible(raw, read(linkedin_config))
+    for config_path, recorded in ((provider_pages, True), (google_config, False)):
+        if not config_path:
+            continue
+        config = read(config_path)
+        if recorded:
+            require(
+                config["since"] == since and config["until"] == until,
+                "Provider recording range mismatch",
+            )
+            accounts, archive = config["accounts"], config["responses"]
+        else:
+            accounts, archive = config, None
+        require(
+            not set(accounts) & {r["account"] for r in raw["coverage"]}
+            and not set(accounts) & set(raw["bindings"]),
+            "Overlapping Google collectors",
+        )
+        collect(raw, accounts, since, until, archive)
+    return validate(make(raw, since, until, owner), owner)
+
+
 def execute(a):
     owner = (
         os.environ.get("JOBS_OWNER_ID")
@@ -227,41 +303,17 @@ def execute(a):
         or "local-shadow"
     )
     if a.cmd == "snapshot":
-        raw = (
-            read(a.source)
-            if a.source
-            else desktop(a.desktop.resolve(), a.since, a.until)
+        s = assemble_snapshot(
+            a.desktop,
+            a.since,
+            a.until,
+            owner,
+            source=a.source,
+            metadata=a.metadata,
+            linkedin_config=a.linkedin_config,
+            provider_pages=a.provider_pages,
+            google_config=a.google_config,
         )
-        if a.metadata:
-            meta = read(a.metadata)
-            require(
-                meta["version"] == 1
-                and (meta["since"], meta["until"]) == (a.since, a.until),
-                "Metadata range mismatch",
-            )
-            require(
-                not meta.get("opportunities")
-                and all(r["account"] != "Desktop Jobs" for r in meta["coverage"]),
-                "Invalid metadata sources",
-            )
-            raw["bindings"].update(meta["bindings"])
-            raw["communications"].extend(meta["communications"])
-            raw["coverage"].extend(meta["coverage"])
-        if a.linkedin_config:
-            from linkedin import collect_visible
-
-            collect_visible(raw, read(a.linkedin_config))
-        if a.provider_pages:
-            pages = read(a.provider_pages)
-            require(
-                pages["since"] == a.since and pages["until"] == a.until,
-                "Provider recording range mismatch",
-            )
-            collect(raw, pages["accounts"], a.since, a.until, pages["responses"])
-        if a.google_config:
-            collect(raw, read(a.google_config), a.since, a.until)
-        s = make(raw, a.since, a.until, owner)
-        validate(s, owner)
         if a.output:
             private_write(a.output, s)
             return {
@@ -362,21 +414,14 @@ def execute(a):
             else:
                 end = date.today()
                 start = (end - timedelta(days=59)).isoformat()
-                raw = desktop(
-                    Path(
-                        os.environ.get("JOBS_DESKTOP", Path.home() / "Desktop/jobs")
-                    ).resolve(),
+                s = assemble_snapshot(
+                    Path(os.environ.get("JOBS_DESKTOP", Path.home() / "Desktop/jobs")),
                     start,
                     end.isoformat(),
+                    owner,
+                    metadata=os.environ.get("JOBS_METADATA"),
+                    google_config=os.environ.get("JOBS_GOOGLE_CONFIG"),
                 )
-                if os.environ.get("JOBS_GOOGLE_CONFIG"):
-                    collect(
-                        raw,
-                        read(os.environ["JOBS_GOOGLE_CONFIG"]),
-                        start,
-                        end.isoformat(),
-                    )
-                s = make(raw, start, end.isoformat(), owner)
             rid = store.admit(db, s, store.uid())
         return store.supervise(db, rid, a.ttl, a.interval, reviews)
     finally:

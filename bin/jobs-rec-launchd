@@ -18,6 +18,7 @@ keys = (
     "JOBS_CODEX",
     "JOBS_CODEX_MODEL",
     "JOBS_GOOGLE_CONFIG",
+    "JOBS_METADATA",
 )
 environment = {key: os.environ[key] for key in keys if os.environ.get(key)}
 if (
