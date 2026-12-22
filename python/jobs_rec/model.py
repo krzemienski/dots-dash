@@ -7,11 +7,12 @@ from datetime import date, datetime, timezone
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 VERSION = 1
+LINKEDIN_DETAIL_SCOPES = ("Focused", "Other", "Company inbox")
 SCOPES = {
     "Desktop Jobs": ["Tracker", "Ledger"],
     "Personal Gmail": ["Sent", "Archive", "Inbox", "Receipt search"],
     "WithAgents Gmail": ["Sent", "Archive", "Inbox", "Receipt search"],
-    "LinkedIn": ["Inbox", "InMail", "Archive", "Outgoing"],
+    "LinkedIn": ["Inbox", "InMail", "Archive", "Outgoing", *LINKEDIN_DETAIL_SCOPES],
     "Calendar": ["Events"],
 }
 REASONS = [
@@ -582,6 +583,7 @@ def project(events, start, end, corrections=()):
         round(100 * counts["advanced"] / counts["submitted"], 1)
         if counts["submitted"]
         and not unresolved
+        and all(("LinkedIn", scope) in cov for scope in LINKEDIN_DETAIL_SCOPES)
         and all(x["status"] == "Covered" for x in cov.values())
         and not any(
             not c["opportunity"] and c["classification"] == "direct"

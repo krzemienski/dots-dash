@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime, timezone
 from model import (
     SCOPES,
+    LINKEDIN_DETAIL_SCOPES,
     VERSION,
     coverage,
     digest,
@@ -172,6 +173,26 @@ def make(raw, start, end, owner):
             "Invalid or repeated scope",
         )
         cov[key] = row
+    # The legacy Inbox is an aggregate of the two personal inbox categories.
+    # If either category has a real observation, report Partial, never Covered.
+    inbox_key = ("LinkedIn", "Inbox")
+    if inbox_key not in cov:
+        observed = [
+            row
+            for scope in ("Focused", "Other")
+            if (row := cov.get(("LinkedIn", scope)))
+            and row.get("status") in ("Partial", "Covered")
+            and row.get("last_success")
+            and type(row.get("pages")) is int
+            and row["pages"] > 0
+        ]
+        if observed:
+            cov[inbox_key] = {
+                "status": "Partial",
+                "pages": sum(row["pages"] for row in observed),
+                "last_success": max(utc(row["last_success"]) for row in observed),
+                "failure": "incomplete range",
+            }
     for account, scopes in SCOPES.items():
         for scope in scopes:
             if scope == "Receipt search" and (account, scope) not in cov:
@@ -325,7 +346,13 @@ def validate(snap, owner):
         else:
             raise ValueError("Invalid event kind")
     require(
-        {(a, s) for a, ss in SCOPES.items() for s in ss if s != "Receipt search"}
+        {
+            (a, s)
+            for a, ss in SCOPES.items()
+            for s in ss
+            if s != "Receipt search"
+            and not (a == "LinkedIn" and s in LINKEDIN_DETAIL_SCOPES)
+        }
         <= scopes,
         "Missing coverage",
     )
