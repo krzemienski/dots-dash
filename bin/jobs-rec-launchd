@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Render the optional local weekday schedule. Activation belongs to the operator."""
+
+import argparse
+import os
+import plistlib
+import sys
+from pathlib import Path
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--render", action="store_true", required=True)
+parser.parse_args()
+root = Path(__file__).resolve().parent
+keys = (
+    "JOBS_OWNER_ID",
+    "JOBS_DB",
+    "JOBS_DESKTOP",
+    "JOBS_CODEX",
+    "JOBS_CODEX_MODEL",
+    "JOBS_GOOGLE_CONFIG",
+    "JOBS_METADATA",
+)
+environment = {key: os.environ[key] for key in keys if os.environ.get(key)}
+if (
+    not environment.get("JOBS_OWNER_ID")
+    or not Path(environment.get("JOBS_DB", "")).is_absolute()
+):
+    parser.error("Set JOBS_OWNER_ID and an absolute JOBS_DB for the private instance")
+environment["PATH"] = str(Path(sys.executable).parent) + ":/usr/bin:/bin"
+sys.stdout.buffer.write(
+    plistlib.dumps(
+        {
+            "Label": "local.dots-dash.jobs-reconcile",
+            "ProgramArguments": [
+                sys.executable,
+                str(root / "jobs-rec"),
+                "supervise",
+                "--job",
+                "jobs-reconcile",
+                "--mode",
+                "read-only",
+            ],
+            "WorkingDirectory": str(root.parent),
+            "EnvironmentVariables": environment,
+            "StartCalendarInterval": [
+                {"Weekday": day, "Hour": hour, "Minute": 0}
+                for day in range(1, 6)
+                for hour in range(9, 18)
+            ],
+            "ProcessType": "Background",
+            "Umask": 0o077,
+        }
+    )
+)

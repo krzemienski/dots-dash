@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "bindings": {
+    "Personal Gmail": "owner@example.test",
+    "Calendar": "owner@example.test"
+  },
+  "opportunities": [
+    {
+      "signal": "submitted",
+      "role": "Platform Engineer",
+      "company": "Example Studio",
+      "url": "https://job-boards.greenhouse.io/example/jobs/1001",
+      "at": "2026-10-03T10:00:00Z",
+      "record": "fixture-1001"
+    },
+    {
+      "signal": "closed",
+      "reason": "candidate withdrew",
+      "role": "Platform Engineer",
+      "company": "Example Studio",
+      "url": "https://job-boards.greenhouse.io/example/jobs/1001",
+      "at": "2026-11-14T10:00:00Z",
+      "record": "fixture-1001"
+    },
+    {
+      "signal": "decision",
+      "action": "Review consent request",
+      "due": "2026-12-01",
+      "role": "Product Engineer",
+      "company": "Example Studio",
+      "url": "https://job-boards.greenhouse.io/example/jobs/1002",
+      "at": "2026-11-30T10:00:00Z",
+      "record": "fixture-1002"
+    },
+    {
+      "signal": "waiting",
+      "role": "Design Engineer",
+      "company": "Example Studio",
+      "url": "https://job-boards.greenhouse.io/example/jobs/1003",
+      "at": "2026-12-01T10:00:00Z",
+      "record": "fixture-1003"
+    }
+  ],
+  "communications": [
+    {
+      "account": "Personal Gmail",
+      "direction": "incoming",
+      "classification": "direct",
+      "recruiting": true,
+      "at": "2026-11-30T15:00:00Z",
+      "provider_id": "123456abcdef",
+      "thread_id": "789456abcdef",
+      "postings": [
+        "https://job-boards.greenhouse.io/example/jobs/1002"
+      ]
+    },
+    {
+      "account": "Calendar",
+      "direction": "incoming",
+      "classification": "calendar_hold_or_proposed",
+      "recruiting": true,
+      "at": "2026-11-30T15:00:00Z",
+      "provider_id": "calendar01",
+      "thread_id": "calendar01",
+      "postings": [
+        "https://job-boards.greenhouse.io/example/jobs/1003"
+      ],
+      "signal": "interview booked"
+    },
+    {
+      "account": "Personal Gmail",
+      "direction": "incoming",
+      "classification": "direct",
+      "recruiting": true,
+      "at": "2026-11-30T15:00:00Z",
+      "provider_id": "123456abcdef",
+      "thread_id": "789456abcdef",
+      "postings": [
+        "https://job-boards.greenhouse.io/example/jobs/1002"
+      ],
+      "security": true
+    },
+    {
+      "account": "Personal Gmail",
+      "direction": "incoming",
+      "classification": "direct",
+      "recruiting": true,
+      "at": "2026-11-30T15:00:00Z",
+      "provider_id": "123456abcdef",
+      "thread_id": "789456abcdef",
+      "postings": [
+        "https://job-boards.greenhouse.io/example/jobs/1002"
+      ],
+      "draft": true
+    },
+    {
+      "account": "Personal Gmail",
+      "direction": "incoming",
+      "classification": "direct",
+      "recruiting": false,
+      "at": "2026-11-30T15:00:00Z",
+      "provider_id": "123456abcdef",
+      "thread_id": "789456abcdef",
+      "postings": [
+        "https://job-boards.greenhouse.io/example/jobs/1002"
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "account": "Personal Gmail",
+      "scope": "Archive",
+      "status": "Partial",
+      "pages": 1,
+      "last_success": "2026-11-30T12:00:00Z",
+      "failure": "quota",
+      "cursor": "page2",
+      "throttle": [
+        "2026-11-30T15:00:00Z"
+      ]
+    },
+    {
+      "account": "Desktop Jobs",
+      "scope": "Ledger",
+      "status": "Covered",
+      "pages": 1,
+      "last_success": "2026-12-01T14:00:00Z"
+    }
+  ]
+}
