@@ -120,3 +120,44 @@ The subsequent [on-demand runtime relevance slice](BROWSER_RUNTIME_RELEVANCE.md)
 adds fixed recorded dependency and explicitly bound runtime comparisons. The
 source-only scope above describes the original revision. Unmeasurable fields
 remain unknown; no continuous monitoring or historical receipt rewrite was added.
+
+## Named workflow coverage (v1 receipt projection)
+
+The fixed v1 producer observes seven named checks: historical and fresh import,
+evidence-source focus, unchanged historical review, rejection of a missing
+revision, persistence after reload, and attribution with **zero** observations
+or checklist runs. It does not observe recording an owner report or returning
+from a goal to its remediation. The fixture's goal describes those broader
+behaviors; the correlated review/goal ID is therefore not acceptance evidence.
+Neither matching input hashes nor the existing v1 pass extends this scope.
+
+The read-only projection now lists only these seven allowlisted checks, with
+actual recorded pass/fail values for a complete, identity-bound observation.
+An incomplete or missing check set is unknown. The view explicitly shows
+“Linked goal acceptance: Not established,” including beside links to the run;
+no raw observation bodies or new write/execute capability is exposed. The
+historical receipt bytes, result, review relations and stored assessments are
+unchanged. Broader goal acceptance needs its own versioned workflow and
+semantic requirement binding, not reinterpretation of v1 evidence.
+
+Verification on the Dec. 27 isolated synthetic host, against the existing
+receipt-producing workflow at `ff1c71735a79b5a429cca6903fd241f541b8f62f`:
+
+- Produced an actual owned Chromium workflow pass. Baseline reader returned no
+  named scope or goal-acceptance field. The revised viewer rendered all seven
+  recorded passing checks and the explicit goal-acceptance limitation while
+  preserving the original receipt digest and displaying stale measured inputs.
+- Reload retained the same receipt and limitation; a 390 px viewport had a
+  390 px document width, no horizontal overflow or page errors. The owner ledger bytes
+  were unchanged and the wrong-owner reader was denied.
+- A separately produced real interrupted run returned `outcome_unknown` / `gap`
+  with owned resource closure confirmed. Its revised readback kept all seven
+  check states unknown and goal acceptance unestablished; ledger bytes unchanged.
+- Existing `npm test` passed all 14 tests; `npm run typecheck`, `npm run build`,
+  and `git diff --check` passed. The viewer used disposable labeled synthetic
+  data and an actual local browser; no new test files, credentials, deployment,
+  production records, or historical receipt mutations.
+
+This is an explicit scope display, not V310 closure or a new acceptance run
+for the broader goal. The next slice is a dedicated versioned owner-observation
+and remediation-navigation workflow.

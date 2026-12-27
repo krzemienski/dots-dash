@@ -1,5 +1,5 @@
 'use client';
-import type {BrowserReceiptState,BrowserRuntimeRelevance,BrowserFileMeasurement,SessionReview} from '../lib/work/engineering';
+import type {BrowserReceiptState,BrowserRuntimeRelevance,BrowserFileMeasurement,SessionReview,BrowserWorkflowCoverage} from '../lib/work/engineering';
 
 function navigate(id:string){const node=document.getElementById(id);if(!node)return;node.focus({preventScroll:true});node.scrollIntoView({block:'start'});}
 const roles={target:'Target review observed during this run',historical:'Historical input review',partial:'Partial observation of historical input'};
@@ -14,9 +14,15 @@ export function BrowserEvidenceLinks({state,review}:{state:BrowserReceiptState;r
  const linked=state.runs.filter(run=>run.receipt&&run.relations.some(r=>r.reviewId===review.id));
  return <section id={'browser-evidence-'+review.id} tabIndex={-1} aria-label="Adapter-produced evidence"><h3>Adapter-produced evidence</h3>
   <p>These links cover only the loaded run-history page. Imported evidence and owner reports keep their original attribution.</p>
-  {state.status!=='available'?<p>{unavailable(state)}</p>:linked.length?linked.map(run=><p key={run.runId}><button className="inline-link" onClick={()=>navigate('browser-run-'+run.runId)}>View adapter run {run.runId}</button> · {run.receipt!.state.replaceAll('_',' ')} · {run.receipt!.result}</p>):<p>No finalized adapter receipt on this page is linked to this review. Other pages may contain evidence; completion is not established.</p>}
+  {state.status!=='available'?<p>{unavailable(state)}</p>:linked.length?linked.map(run=><p key={run.runId}><button className="inline-link" onClick={()=>navigate('browser-run-'+run.runId)}>View adapter run {run.runId}</button> · {run.receipt!.state.replaceAll('_',' ')} · workflow {run.receipt!.result} · linked goal acceptance not established</p>):<p>No finalized adapter receipt on this page is linked to this review. Other pages may contain evidence; completion is not established.</p>}
   <button className="inline-link" onClick={()=>navigate('owned-browser-run-history')}>Browse owned run history</button>
  </section>;
+}
+const workflowCheckLabels:Record<string,string>={historicalImport:'Historical export imported',freshImport:'Fresh export imported',sourceFocus:'Evidence source navigation focused the expected event',historicalUnchanged:'Historical review unchanged',missingRejected:'Missing revision rejected',reloadUnchanged:'Imported review persisted after reload',attributionPreserved:'Import attribution preserved; no owner reports or checklist runs recorded'};
+function WorkflowCoverage({coverage}:{coverage?:BrowserWorkflowCoverage}){
+ return <section aria-label="Recorded workflow coverage"><p><strong>Linked goal acceptance:</strong> Not established. This workflow does not record an owner observation or verify goal-to-remediation return navigation. A related review ID is not a goal acceptance result.</p>
+  {coverage?<details><summary>Named workflow checks</summary><ul>{coverage.checks.map(check=><li key={check.id}>{workflowCheckLabels[check.id]||'Unrecognized check'} · {check.state}</li>)}</ul></details>:<p>Named check results are unavailable.</p>}
+  </section>;
 }
 function RuntimeRelevance({assessment}:{assessment?:BrowserRuntimeRelevance}){
  if(!assessment)return <p>Dependency and environment relevance: unknown — no assessment is available.</p>;
@@ -62,6 +68,7 @@ export function BrowserRunList({state,review,paging}:{state:BrowserReceiptState;
     {receipt?<>
      <p><strong>{receipt.state==='completed'?'Completed · '+receipt.result:receipt.state==='not_started'?'Workflow not started · gap':'Outcome unknown · gap'}</strong>{receipt.interrupted?' · Interrupted':''}</p>
      <p>Adapter-produced receipt · {receipt.basis}. Scope: named synthetic local browser workflow only.</p>
+     <WorkflowCoverage coverage={receipt.workflowCoverage}/>
      <p>{receipt.recordedAt} · historical result retained. Imported completion claims and owner reports are not upgraded by this receipt.</p>
      <p>Owned resource closure: {receipt.resourcesConfirmed?'confirmed':'unconfirmed'}.{receipt.integrityIssue?' Integrity issue: '+receipt.integrityIssue+'.':''}</p>
      {relations.length&&review?relations.map((relation,i)=><p key={i}>{roles[relation.role]} · observed review version {relation.version}.{relation.version!==review.version?' Selected review has changed to version '+review.version+'; the receipt does not cover that change.':''}</p>):<p>{review?'This receipt is not linked to the selected review.':'No review is selected.'}</p>}

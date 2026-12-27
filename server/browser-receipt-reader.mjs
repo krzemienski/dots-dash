@@ -35,6 +35,15 @@ function measure(inputs,root){
  }
  return {state:changedFiles.length?'stale':unavailableFiles.length?'unknown':'matches_measured_files',scope,measuredAt,checkedFiles,changedFiles:changedFiles.slice(0,10),unavailableFiles:unavailableFiles.slice(0,10)};
 }
+// Only the fixed v1 driver's named checks can be projected as observed.
+// Review/goal IDs correlate records; they do not establish semantic acceptance.
+const V1_CHECKS=['historicalImport','freshImport','sourceFocus','historicalUnchanged','missingRejected','reloadUnchanged','attributionPreserved'];
+function workflowCoverage(receipt){
+ const observation=receipt.observations;
+ const checks=observation?.checks;
+ const recorded=receipt.state==='completed'&&receipt.basis==='local_workflow_observed'&&observation?.workflow===receipt.workflow&&observation?.runId===receipt.runId&&observation?.revision===receipt.revision&&checks&&Object.keys(checks).length===V1_CHECKS.length&&V1_CHECKS.every(key=>typeof checks[key]==='boolean');
+ return {goalAcceptance:'not_established',checks:V1_CHECKS.map(id=>({id,state:recorded?(checks[id]?'pass':'fail'):'unknown'}))};
+}
 function relation(review,role){return review&&identifier(review.id)&&Number.isInteger(review.version)?{reviewId:review.id,version:review.version,role}:null;}
 function fileRoles(inputs,measurement){
  // Annotate only names already disclosed by the bounded measurement. Manifest
@@ -77,7 +86,7 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
     ensure(hash(pending.inputHash)&&digest(pending.inputs)===pending.inputHash);
     ensure(row.last);const state=JSON.parse(row.last);const base={runId:row.id,workflow:pending.workflow,revision:pending.revision,preparedAt:pending.preparedAt,lastState:state.state,receipt:null,relations:[],measurement:null};
     if(!row.receipt)return base;
-    const receipt=JSON.parse(row.receipt);ensure(hash(row.hash)&&digest(receipt)===row.hash&&state.receiptHash===row.hash&&receipt.runId===row.id&&receipt.revision===pending.revision&&receipt.inputHash===pending.inputHash&&digest(receipt.inputs)===receipt.inputHash&&receipt.authorizationHash===pending.authorizationHash);
+    const receipt=JSON.parse(row.receipt);ensure(hash(row.hash)&&digest(receipt)===row.hash&&state.receiptHash===row.hash&&receipt.runId===row.id&&receipt.workflow===pending.workflow&&receipt.revision===pending.revision&&receipt.inputHash===pending.inputHash&&digest(receipt.inputs)===receipt.inputHash&&receipt.authorizationHash===pending.authorizationHash);
     ensure(['completed','outcome_unknown','not_started'].includes(receipt.state)&&['pass','fail','gap'].includes(receipt.result)&&['local_workflow_observed','local_workflow_incomplete'].includes(receipt.basis));
     ensure(receipt.scope==='synthetic_local_browser_only'&&digest(receipt.environment)===receipt.environmentFingerprint);
     if(!measurements.has(receipt.inputHash)){
@@ -91,7 +100,7 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
      let availability='unavailable';try{availability=digest(read(root,'artifacts/'+row.id+'/'+name))===artifact.sha256?'hash_matches':'changed';}catch{}
      return {name,sha256:artifact.sha256,size:artifact.size,availability};
     });
-    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,artifacts}};
+    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,workflowCoverage:workflowCoverage(receipt),artifacts}};
    });
    return {status:'available',total,runs,page};
   }finally{db.close();}
