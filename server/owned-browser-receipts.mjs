@@ -8,8 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {BrowserReceiptStorage,canonical,digest} from './browser-receipt-storage.mjs';
 
-const WORKFLOW='isolated_browser_workflow_v1';
-const FIXTURE='output/playwright/evidence-relevance/matching-export.json';
+import {V1,V2,FIXTURE,workflowChecks,fixedGoal,boundGoal} from './browser-workflows.mjs';
 const OUTPUTS=['observations.json','browser.png'];
 const now=()=>new Date().toISOString();
 const ensure=(value,message)=>{if(!value)throw new Error(message);};
@@ -54,16 +53,19 @@ export class OwnedBrowserReceipts {
   return manifest;
  }
  #checkSnapshot(run){for(const [name,hash] of Object.entries(run.pending.inputs.files))ensure(digest(bytes(contained(run.inputRoot,name)))===hash,'Pinned input changed');for(const [name,hash] of Object.entries(run.pending.inputs.bundles))ensure(digest(bytes(contained(run.inputRoot,'dist/'+name)))===hash,'Served bundle changed');}
- async start({requestId,revision,authorized=false}){
+ async start({requestId,revision,authorized=false,workflow=V1}){
   this.#guard();ensure(authorized===true&&/^[A-Za-z0-9_-]{1,100}$/.test(requestId||''),'Explicit scoped authorization required');
   ensure(/^[0-9a-f]{40}$/.test(revision||''),'Exact revision required');
-  const requestHash=digest({requestId,revision,authorized,workflow:WORKFLOW});const previous=this.#ledger.request(requestId);
+  ensure(workflowChecks(workflow),'Unsupported fixed workflow');
+  const requestHash=digest({requestId,revision,authorized,workflow});const previous=this.#ledger.request(requestId);
   if(previous){ensure(previous.request_hash===requestHash,'Conflicting run request');return {runId:previous.id,duplicate:true,receipt:this.#ledger.receipt(previous.id)};}
   ensure(this.#ledger.unsettled().length===0,'Prior run ownership is unsettled');
   const id=randomUUID(),runRoot=path.join(this.root,id),inputRoot=path.join(runRoot,'input');mkdirSync(inputRoot,{recursive:true,mode:0o700});
   const inputs=this.#snapshot(revision,inputRoot),{moduleRoot,browser,python}=this.#config;
   const environment={node:process.version,nodeExecutableHash:digest(readFileSync(process.execPath)),python:execFileSync(python,['--version'],{encoding:'utf8',env:{LANG:'C.UTF-8'}}).trim(),pythonExecutableHash:digest(readFileSync(python)),playwright:JSON.parse(bytes(path.join(moduleRoot,'package.json'))).version,playwrightLibraryHash:libraryHash(moduleRoot),browserLauncherHash:digest(bytes(browser)),platform:process.platform,architecture:process.arch,osRelease:os.release(),viewport:{width:1000,height:850},locale:'en-US',timezone:'UTC'};
-  const pending={runId:id,requestId,workflow:WORKFLOW,owner:'synthetic-owner',goalId:'historical-context',expectedReviewVersion:1,revision,preparedAt:now(),inputs,inputHash:digest(inputs),environment,authorizationHash:requestHash,driverHash:inputs.files['server/browser-workflow-driver.mjs']};
+  const requirement=workflow===V2?fixedGoal(JSON.parse(bytes(contained(inputRoot,FIXTURE)))):null;
+  ensure(workflow!==V2||requirement,'Fixed goal fixture changed');
+  const pending={runId:id,requestId,workflow,owner:'synthetic-owner',goalId:'historical-context',expectedReviewVersion:workflow===V2?2:1,...(requirement?{goalRequirement:{...requirement,fixtureHash:inputs.files[FIXTURE]}}:{}),revision,preparedAt:now(),inputs,inputHash:digest(inputs),environment,authorizationHash:requestHash,driverHash:inputs.files['server/browser-workflow-driver.mjs']};
   this.#ledger.prepare(pending,requestHash);
   const run={pending,runRoot,inputRoot,events:[],child:null,browser:null,ready:false,interrupted:false,closed:false,result:null,protocolError:false,launching:true};run.launchDone=new Promise(resolve=>{run.launchSettled=resolve;});this.#runs.set(id,run);
   try{
@@ -77,7 +79,7 @@ export class OwnedBrowserReceipts {
    run.exit=new Promise(resolve=>{child.once('error',()=>{run.spawnError=true;});child.once('close',(code,signal)=>{buffer+=decoder.end();if(buffer.trim())run.protocolError=true;run.closed=true;resolve({code,signal});});});
    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>2_000_000){run.protocolError=true;child.kill('SIGTERM');return;}buffer+=decoder.write(chunk);let index;while((index=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,index);buffer=buffer.slice(index+1);try{const event=JSON.parse(line);ensure(event&&event.version===1&&['ready','result'].includes(event.type),'Invalid result protocol');if(event.type==='ready'){ensure(!run.ready&&!run.result,'Duplicate ready');run.ready=true;run.events.push({state:'browser_ready',at:now()});this.#ledger.event(id,run.events.at(-1));}else{ensure(!run.result,'Duplicate result');run.result=event;} }catch{run.protocolError=true;}}});
    child.stdin.on('error',()=>{run.protocolError=true;});
-   child.stdin.write(JSON.stringify({version:1,runId:id,revision,wsEndpoint:run.browser.wsEndpoint(),playwrightModule:moduleRoot,python,runRoot})+'\n');
+   child.stdin.write(JSON.stringify({version:1,runId:id,revision,workflow,wsEndpoint:run.browser.wsEndpoint(),playwrightModule:moduleRoot,python,runRoot})+'\n');
    this.#ledger.event(id,{state:'running',at:now()});
    return {runId:id,duplicate:false};
   }catch{
@@ -103,7 +105,7 @@ export class OwnedBrowserReceipts {
   if(run.child){try{exit=await bounded(run.exit,60000);}catch{run.interrupted=true;run.child.kill('SIGTERM');try{exit=await bounded(run.exit,10000);}catch{}}}
   await this.#closeBrowser(run);
   const result=run.result;let valid=!run.protocolError&&!run.interrupted&&exit.code===0&&result?.status==='completed'&&run.proceeded;
-  let artifacts={},observation=null,inputsUnchanged=false,integrityIssue=null,stage='input_or_runtime_changed';
+  let artifacts={},observation=null,goalBinding=null,inputsUnchanged=false,integrityIssue=null,stage='input_or_runtime_changed';
   try{
    this.#checkSnapshot(run);
    ensure(libraryHash(this.#config.moduleRoot)===run.pending.environment.playwrightLibraryHash&&digest(bytes(this.#config.browser))===run.pending.environment.browserLauncherHash&&digest(readFileSync(this.#config.python))===run.pending.environment.pythonExecutableHash&&digest(readFileSync(process.execPath))===run.pending.environment.nodeExecutableHash,'Runtime identity changed');
@@ -114,9 +116,13 @@ export class OwnedBrowserReceipts {
     const artifactRoot=path.join(this.root,'artifacts',id);mkdirSync(artifactRoot,{recursive:true,mode:0o700});
     for(const name of OUTPUTS){const content=bytes(contained(path.join(run.runRoot,'output'),name));ensure(result.artifactHashes?.[name]===digest(content),'Artifact differs from owned channel');artifacts[name]={sha256:digest(content),size:content.length};writeFileSync(path.join(artifactRoot,name),content,{mode:0o400});}
     stage='workflow_record_invalid';observation=JSON.parse(bytes(path.join(artifactRoot,'observations.json')));
-    ensure(observation.runId===id&&observation.revision===run.pending.revision&&observation.workflow===WORKFLOW,'Observed run identity mismatch');
-    const required=['historicalImport','freshImport','sourceFocus','historicalUnchanged','missingRejected','reloadUnchanged','attributionPreserved'];
+    ensure(observation.runId===id&&observation.revision===run.pending.revision&&observation.workflow===run.pending.workflow,'Observed run identity mismatch');
+    const required=workflowChecks(run.pending.workflow);
     ensure(required.every(key=>typeof observation.checks[key]==='boolean')&&Object.keys(observation.checks).length===required.length&&Array.isArray(observation.pageErrors),'Workflow acceptance incomplete');
+    if(run.pending.workflow===V2){
+     goalBinding=boundGoal({observation,revision:run.pending.revision,fixtureHash:run.pending.inputs.files[FIXTURE]});
+     ensure(goalBinding&&['goalId','requirementRevision','requirementHash','fixtureHash'].every(key=>goalBinding[key]===run.pending.goalRequirement[key]),'Fixed goal binding incomplete');
+    }
    }else valid=false;
   }catch{valid=false;integrityIssue=stage;}
   const resourcesConfirmed=!!(run.closed&&run.browserClosed&&(run.startFailed&&!run.child||result?.hostClosed===true));
@@ -124,7 +130,7 @@ export class OwnedBrowserReceipts {
   const environment={...run.pending.environment,browserVersion:result?.browserVersion||null};
   const passed=valid&&Object.values(observation.checks).every(value=>value===true)&&observation.pageErrors.length===0;
   const browserExit=run.browserProcess?{code:run.browserProcess.exitCode,signal:run.browserProcess.signalCode}:null;
-  run.final={version:1,runId:id,workflow:WORKFLOW,basis:valid?'local_workflow_observed':'local_workflow_incomplete',scope:'synthetic_local_browser_only',state:valid?'completed':run.startFailed&&!run.child?'not_started':'outcome_unknown',result:valid?(passed?'pass':'fail'):'gap',revision:run.pending.revision,goalId:run.pending.goalId,expectedReviewVersion:run.pending.expectedReviewVersion,inputHash:run.pending.inputHash,inputs:run.pending.inputs,inputsUnchanged,integrityIssue,protocolError:run.protocolError,environment,environmentFingerprint:digest(environment),authorizationHash:run.pending.authorizationHash,driverHash:run.pending.driverHash,startedAt:run.pending.preparedAt,recordedAt:now(),exit,browserExit,resourcesConfirmed,interrupted:run.interrupted,artifacts,observations:observation,partial:result?.partial||null,productVerification:'limited_to_named_synthetic_workflow',externalExecution:false};
+  run.final={version:1,runId:id,workflow:run.pending.workflow,basis:valid?'local_workflow_observed':'local_workflow_incomplete',scope:'synthetic_local_browser_only',state:valid?'completed':run.startFailed&&!run.child?'not_started':'outcome_unknown',result:valid?(passed?'pass':'fail'):'gap',revision:run.pending.revision,goalId:run.pending.goalId,expectedReviewVersion:run.pending.expectedReviewVersion,...(run.pending.workflow===V2?{goalBinding:valid?goalBinding:null}:{}),inputHash:run.pending.inputHash,inputs:run.pending.inputs,inputsUnchanged,integrityIssue,protocolError:run.protocolError,environment,environmentFingerprint:digest(environment),authorizationHash:run.pending.authorizationHash,driverHash:run.pending.driverHash,startedAt:run.pending.preparedAt,recordedAt:now(),exit,browserExit,resourcesConfirmed,interrupted:run.interrupted,artifacts,observations:observation,partial:result?.partial||null,productVerification:'limited_to_named_synthetic_workflow',externalExecution:false};
   return this.#ledger.finish(run.final);
  }
  receipt(id){this.#guard();return this.#ledger.receipt(id);}

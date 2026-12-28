@@ -4,6 +4,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import path from 'node:path';
 import {canonical,digest} from './browser-receipt-storage.mjs';
 import {measureBrowserRuntime} from './browser-runtime-relevance.mjs';
+import {V2,FIXTURE,workflowChecks,boundGoal} from './browser-workflows.mjs';
 
 const ensure=value=>{if(!value)throw new Error('Browser receipt read unavailable');};
 const hash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -35,14 +36,18 @@ function measure(inputs,root){
  }
  return {state:changedFiles.length?'stale':unavailableFiles.length?'unknown':'matches_measured_files',scope,measuredAt,checkedFiles,changedFiles:changedFiles.slice(0,10),unavailableFiles:unavailableFiles.slice(0,10)};
 }
-// Only the fixed v1 driver's named checks can be projected as observed.
-// Review/goal IDs correlate records; they do not establish semantic acceptance.
-const V1_CHECKS=['historicalImport','freshImport','sourceFocus','historicalUnchanged','missingRejected','reloadUnchanged','attributionPreserved'];
-function workflowCoverage(receipt){
- const observation=receipt.observations;
- const checks=observation?.checks;
- const recorded=receipt.state==='completed'&&receipt.basis==='local_workflow_observed'&&observation?.workflow===receipt.workflow&&observation?.runId===receipt.runId&&observation?.revision===receipt.revision&&checks&&Object.keys(checks).length===V1_CHECKS.length&&V1_CHECKS.every(key=>typeof checks[key]==='boolean');
- return {goalAcceptance:'not_established',checks:V1_CHECKS.map(id=>({id,state:recorded?(checks[id]?'pass':'fail'):'unknown'}))};
+// Named checks are projected only for complete, identity-bound observations.
+function workflowCoverage(receipt,pending,artifacts){
+ const observation=receipt.observations,checks=observation?.checks,required=workflowChecks(receipt.workflow);
+ const recorded=receipt.state==='completed'&&receipt.basis==='local_workflow_observed'&&observation?.workflow===receipt.workflow&&observation?.runId===receipt.runId&&observation?.revision===receipt.revision&&checks&&Object.keys(checks).length===required.length&&required.every(key=>typeof checks[key]==='boolean');
+ let goalVerification;
+ if(receipt.workflow===V2){
+  const binding=recorded?boundGoal({observation,revision:receipt.revision,fixtureHash:receipt.inputs.files[FIXTURE]}):null;
+  const bound=binding&&pending.expectedReviewVersion===binding.reviewVersion&&pending.goalId===binding.goalId&&canonical(binding)===canonical(receipt.goalBinding)&&['goalId','requirementRevision','requirementHash','fixtureHash'].every(key=>binding[key]===pending.goalRequirement?.[key]);
+  const intact=artifacts.length===2&&artifacts.every(a=>a.availability==='hash_matches');
+  goalVerification={state:bound&&intact?(receipt.result==='pass'&&required.every(key=>checks[key])&&Array.isArray(observation.pageErrors)&&observation.pageErrors.length===0?'observed':'failed'):'unknown',binding:bound&&intact?binding:null};
+ }
+ return {goalAcceptance:'not_established',checks:required.map(id=>({id,state:recorded?(checks[id]?'pass':'fail'):'unknown'})),...(goalVerification?{goalVerification}:{})};
 }
 function relation(review,role){return review&&identifier(review.id)&&Number.isInteger(review.version)?{reviewId:review.id,version:review.version,role}:null;}
 function fileRoles(inputs,measurement){
@@ -82,7 +87,7 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
    const measurements=new Map(),runtimeMeasurements=new Map();
    const runs=rows.map(row=>{
     ensure(row.pending.length<=500000&&(!row.receipt||row.receipt.length<=1000000));
-    const pending=JSON.parse(row.pending);ensure(identifier(row.id)&&pending.runId===row.id&&pending.owner===ownerId&&pending.workflow==='isolated_browser_workflow_v1');
+    const pending=JSON.parse(row.pending);ensure(identifier(row.id)&&pending.runId===row.id&&pending.owner===ownerId&&workflowChecks(pending.workflow));
     ensure(hash(pending.inputHash)&&digest(pending.inputs)===pending.inputHash);
     ensure(row.last);const state=JSON.parse(row.last);const base={runId:row.id,workflow:pending.workflow,revision:pending.revision,preparedAt:pending.preparedAt,lastState:state.state,receipt:null,relations:[],measurement:null};
     if(!row.receipt)return base;
@@ -100,7 +105,7 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
      let availability='unavailable';try{availability=digest(read(root,'artifacts/'+row.id+'/'+name))===artifact.sha256?'hash_matches':'changed';}catch{}
      return {name,sha256:artifact.sha256,size:artifact.size,availability};
     });
-    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,workflowCoverage:workflowCoverage(receipt),artifacts}};
+    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,workflowCoverage:workflowCoverage(receipt,pending,artifacts),artifacts}};
    });
    return {status:'available',total,runs,page};
   }finally{db.close();}

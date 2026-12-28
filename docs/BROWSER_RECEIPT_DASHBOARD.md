@@ -161,3 +161,24 @@ receipt-producing workflow at `ff1c71735a79b5a429cca6903fd241f541b8f62f`:
 This is an explicit scope display, not V310 closure or a new acceptance run
 for the broader goal. The next slice is a dedicated versioned owner-observation
 and remediation-navigation workflow.
+
+## Fixed goal workflow v2
+
+An explicitly selected host-only `isolated_browser_goal_workflow_v2` extends
+the original import journey with actual goal-to-remediation navigation,
+owner-report submission, assessment/report separation, return navigation and
+persisted readback. The default remains v1; unsupported names and conflicting
+replays are rejected. V2 binds its exact fixture hash, fixed semantic goal and
+requirement digest, code revision and the final synthetic review ID/version.
+Neither the fixture's historical claim nor the owner report is promoted to
+independent product verification. No HTTP execution control was added.
+
+V2's read-only projection says a fixed synthetic goal was observed only for
+a completed, matching, intact receipt with passing checks. An interrupted,
+missing or unbound result stays unknown. The selected review/version and
+read-time measured-input relevance remain separate from historical proof.
+The displayed scope does not extend to unrelated goals or production.
+
+The end-user [acceptance scenarios](verification/owned-goal-workflow-v2-scenarios.md)
+preceded implementation. The baseline actual coordinator ignored the explicit
+v2 request and ran a v1 pass; the new selection must prove the named v2 journey.

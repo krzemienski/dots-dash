@@ -8,6 +8,7 @@ import {canonical,digest} from './browser-receipt-storage.mjs';
 import {openStore} from './store.mjs';
 import {createApi} from './api.ts';
 import {createEngineering} from './engineering.mjs';
+import {V2,workflowChecks,fixedGoal} from './browser-workflows.mjs';
 
 const emit=data=>process.stdout.write(JSON.stringify({version:1,...data})+'\n');
 let abort=false,advance,configResolve;
@@ -20,10 +21,10 @@ lines.on('close',()=>{abort=true;advance();});
 process.on('SIGTERM',()=>{abort=true;advance();});
 process.on('SIGINT',()=>{abort=true;advance();});
 const config=await configPromise;
-let server,db,browser,context,browserVersion=null,hostClosed=false,partial=null,status='incomplete',artifactHashes=null;
+let server,db,browser,context,browserVersion=null,hostClosed=false,partial=null,status='incomplete',artifactHashes=null,goalPhase=null;
 const active=new Set();
 try{
- if(config.version!==1||!config.runId||!/^([0-9a-f]{40})$/.test(config.revision))throw new Error('Invalid fixed configuration');
+ if(config.version!==1||!config.runId||!workflowChecks(config.workflow)||!/^([0-9a-f]{40})$/.test(config.revision))throw new Error('Invalid fixed configuration');
  const output=path.join(config.runRoot,'output');await mkdir(output,{mode:0o700});
  db=openStore(path.join(config.runRoot,'work.sqlite'));
  const transport=createEngineering({python:config.python,database:path.join(config.runRoot,'engineering.sqlite'),ownerId:'synthetic-owner',allowImport:true,allowRunner:false});
@@ -74,18 +75,61 @@ try{
  const missingStatus=await submit(missing);await page.getByRole('alert').waitFor();const rejection=await page.getByRole('alert').innerText();
  await page.getByRole('button',{name:'Refresh session reviews',exact:true}).click();
  await page.getByText('Stale for this review — the evidence revision differs.',{exact:false}).waitFor();
+ let target=current,goalChecks={};
+ if(config.workflow===V2){
+  goalPhase='bind_goal';
+  const requirement=fixedGoal(current.export);if(!requirement)throw new Error('Fixed goal changed');
+  const finding=current.findings.find(f=>f.kind==='acceptance_gap'&&f.goalId===requirement.goalId);
+  const task=current.tasks.find(t=>t.findingId===finding?.id&&t.goalId===requirement.goalId);
+  if(!task)throw new Error('Acceptance remediation unavailable');
+  const taskId=`session-${current.id}-task-${task.id}`,goalId=`session-${current.id}-goal-${requirement.goalId}`;
+  const taskCard=page.locator('#'+taskId),goalCard=page.locator('#'+goalId);
+  const focusId=()=>page.evaluate(()=>document.activeElement.id);
+  goalPhase='open_goal';
+  await taskCard.getByRole('button',{name:'View goal',exact:true}).click();
+  goalChecks.goalNavigation=await focusId()===goalId;
+  goalPhase='return_goal';
+  await goalCard.getByRole('button',{name:'Back to remediation',exact:true}).click();
+  goalChecks.goalReturn=await focusId()===taskId;
+  goalPhase='open_verification';
+  await taskCard.getByRole('button',{name:'Record verification',exact:true}).click();
+  const form=goalCard.locator('form');
+  goalPhase='fill_steps';
+  await form.getByLabel('Performed steps, one per line').fill('TEST DATA: read historical assessment.\nTEST DATA: open goal and return to remediation.');
+  goalPhase='fill_observed';
+  await form.getByLabel('Observed behavior').fill('TEST DATA: historical assessment remains separate from this owner report.');
+  goalPhase='fill_reference';
+  await form.getByLabel('Evidence reference (artifact:… or receipt:…)').fill('artifact:synthetic-goal-workflow-v2');
+  goalPhase='select_result';
+  await form.getByRole('combobox').selectOption('pass');
+  goalPhase='save_observation';
+  const save=page.waitForResponse(r=>r.url().endsWith('/api/engineering')&&r.request().method()==='POST');
+  await form.getByRole('button',{name:'Save observation at this revision'}).click();
+  const savedStatus=(await save).status();
+  goalPhase='read_observation';
+  await taskCard.getByText('Latest owner report:',{exact:false}).waitFor();
+  target=(await read(current.id)).reviews[0];
+  const owner=target.observations[0];
+  goalChecks.ownerReportPersisted=savedStatus===200&&target.version===current.version+1&&target.observations.length===1&&owner?.goalId===requirement.goalId&&owner?.revision===config.revision&&owner?.sourceRef==='artifact:synthetic-goal-workflow-v2'&&owner?.result==='pass';
+  const text=await taskCard.innerText();
+  goalChecks.assessmentSeparated=text.includes('Assessment at import: '+finding.critique)&&text.includes('Latest owner report: pass')&&text.includes('Owner reports do not independently verify product behavior or complete remediation.')&&target.findings.find(f=>f.id===finding.id)?.critique===finding.critique&&target.tasks.find(t=>t.id===task.id)?.status===task.status;
+  goalChecks.ownerAttributionPreserved=owner?.basis==='owner_reported'&&target.runs.length===0&&target.findings.find(f=>f.id===finding.id)?.status==='observation_recorded_not_independently_verified'&&target.tasks.every(t=>t.status==='draft');
+  goalPhase='return_verification';
+  await goalCard.getByRole('button',{name:'Back to remediation after verification',exact:true}).click();
+  goalChecks.verificationReturn=await focusId()===taskId;
+ }
  await page.reload();await page.getByRole('tab',{name:'Session review',exact:true}).click();
  await page.getByText('Stale for this review — the evidence revision differs.',{exact:false}).waitFor();
  const persisted=await read(),oldPersisted=(await read(historical.id)).reviews[0];
- const card=page.locator('section[id$="-event-browser-evidence"]');await card.scrollIntoViewIfNeeded();await card.screenshot({path:path.join(output,'browser.png')});
+ const card=config.workflow===V2?page.locator('#session-'+target.id+'-task-'+target.tasks.find(t=>t.findingId===target.findings.find(f=>f.kind==='acceptance_gap')?.id).id):page.locator('section[id$="-event-browser-evidence"]');await card.scrollIntoViewIfNeeded();await card.screenshot({path:path.join(output,'browser.png')});
  if(abort)throw new Error('Interrupted during workflow');
- const observations={label:'TEST DATA — actual owned local browser workflow',workflow:'isolated_browser_workflow_v1',runId:config.runId,revision:config.revision,startedAt,completedAt:new Date().toISOString(),browserVersion,checks:{historicalImport:historicalStatus===200,freshImport:freshStatus===200,sourceFocus:focus===`session-${current.id}-event-browser-evidence`,historicalUnchanged:canonical(historical)===canonical(historicalAgain)&&canonical(historical)===canonical(oldPersisted),missingRejected:missingStatus===400&&rejection.includes('Invalid input'),reloadUnchanged:persisted.totalReviews===2&&canonical(persisted.reviews[0])===canonical(current),attributionPreserved:[historical,current].every(r=>r.export.events[1].basis==='export_claim'&&r.export.events[2].basis==='owner_provided_export'&&r.runs.length===0&&r.observations.length===0)},historical,current,persisted,missingStatus,rejection,cardText:await card.innerText(),pageErrors:errors};
+ const observations={label:'TEST DATA — actual owned local browser workflow',workflow:config.workflow,runId:config.runId,revision:config.revision,startedAt,completedAt:new Date().toISOString(),browserVersion,checks:{historicalImport:historicalStatus===200,freshImport:freshStatus===200,sourceFocus:focus===`session-${current.id}-event-browser-evidence`,historicalUnchanged:canonical(historical)===canonical(historicalAgain)&&canonical(historical)===canonical(oldPersisted),missingRejected:missingStatus===400&&rejection.includes('Invalid input'),reloadUnchanged:persisted.totalReviews===2&&canonical(persisted.reviews[0])===canonical(target),attributionPreserved:[historical,current].every(r=>r.export.events[1].basis==='export_claim'&&r.export.events[2].basis==='owner_provided_export'&&r.runs.length===0&&r.observations.length===0),...goalChecks},historical,current:target,persisted,missingStatus,rejection,cardText:await card.innerText(),pageErrors:errors};
  await writeFile(path.join(output,'observations.json'),JSON.stringify(observations,null,2)+'\n',{mode:0o600});
  artifactHashes={};for(const name of ['observations.json','browser.png'])artifactHashes[name]=digest(await readFile(path.join(output,name)));
  status='completed';
-}catch{status='incomplete';}
+}catch{status='incomplete';if(goalPhase&&partial)partial={...partial,goalPhase};}
 finally{
- try{if(context)await context.close();if(browser)await browser.close();}catch{status='incomplete';}
+ try{if(context)await context.close();if(browser)await browser.close();}catch{status='incomplete';if(goalPhase&&partial)partial={...partial,goalPhase};}
  try{if(server){await new Promise(resolve=>server.close(resolve));await Promise.allSettled([...active]);}if(db)db.close();hostClosed=true;}catch{hostClosed=false;}
  emit({type:'result',status:abort?'incomplete':status,hostClosed,browserVersion,artifacts:status==='completed'?['observations.json','browser.png']:[],artifactHashes,partial});
  lines.close();process.stdin.destroy();
