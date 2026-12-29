@@ -92,9 +92,18 @@ def display(db):
         last = db.execute("SELECT created FROM batches WHERE id=?", (bid,)).fetchone()[
             0
         ]
-        # Age is presentation state, never part of a deterministic replay.
+        # Missing legacy detailed scopes and age are presentation state, never
+        # new evidence or part of a deterministic replay.
         from datetime import datetime, timezone
+        from model import LINKEDIN_DETAIL_SCOPES, coverage
 
+        seen = {(c["account"], c["scope"]) for c in v["coverage"]}
+        for scope in LINKEDIN_DETAIL_SCOPES:
+            if ("LinkedIn", scope) not in seen:
+                v["coverage"].append(
+                    coverage("LinkedIn", scope, v["since"], v["until"])["data"]
+                )
+        v["coverage"].sort(key=lambda c: (c["account"], c["scope"]))
         for c in v["coverage"]:
             if (
                 c["status"] == "Covered"
@@ -105,6 +114,10 @@ def display(db):
                 > 86400
             ):
                 c["status"] = "Stale"
+        # The stored cohort is historical. Do not display its rate as current
+        # when any source has become stale or was never covered.
+        if not v["coverage"] or any(c["status"] != "Covered" for c in v["coverage"]):
+            v["metrics"]["advanced_percent"] = None
     else:
         last = None
     runs = [

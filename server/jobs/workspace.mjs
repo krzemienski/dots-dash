@@ -298,8 +298,9 @@ function desk() {
 	}
 	main.append(totals);
 	const gap =
-		projection?.coverage.find((c) => c.status === "Offline") ||
-		projection?.coverage.find((c) => c.status === "Partial");
+		["Offline", "Partial", "Unknown", "Stale"]
+			.map((status) => projection?.coverage.find((c) => c.status === status))
+			.find(Boolean);
 	if (gap)
 		main.append(
 			detailButton(
