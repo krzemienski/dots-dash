@@ -84,6 +84,8 @@ To remove that schedule after activation, run `launchctl bootout "gui/$(id -u)/l
 Keep the snapshot result, publication receipt, and source coverage separate.
 The local worker and a separately hosted Jobs writer may implement different
 projection contracts; a passing local receipt does not establish compatibility.
+See [hosted parity boundaries and acceptance](JOBS_HOSTED_PARITY.md) for
+the independent transport and schema evidence requirements.
 
 | Evidence | What it proves | What it does not prove |
 |---|---|---|
