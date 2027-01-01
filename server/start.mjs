@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {jobsRoutes} from './jobs/routes.mjs';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
@@ -35,18 +36,23 @@ const engineering=process.env.DASHBOARD_ENGINEERING_PYTHON?createEngineering({
 const legacyReader=pythonReads?createLegacyReader({python:process.env.DASHBOARD_ENGINEERING_PYTHON,database:path.resolve(database),ownerId:process.env.DASHBOARD_OWNER_ID}):undefined;
 const browserReceiptReader=process.env.DASHBOARD_BROWSER_RECEIPTS_PATH?createBrowserReceiptReader({ledger:process.env.DASHBOARD_BROWSER_RECEIPTS_PATH,ownerId:process.env.DASHBOARD_OWNER_ID,measurementRoot:process.env.DASHBOARD_BROWSER_MEASUREMENT_ROOT}):undefined;
 const api=createApi({db,publicOrigin,ownerId:process.env.DASHBOARD_OWNER_ID,sourceAccount:process.env.DASHBOARD_SOURCE_ACCOUNT,allowImport:process.env.DASHBOARD_ALLOW_IMPORT==='true',authenticate,engineering,legacyReader,browserReceiptReader});
+const jobs=jobsRoutes({authenticate,ownerId:process.env.DASHBOARD_OWNER_ID,publicOrigin});
 const assets=new Map([['/','index.html'],['/index.html','index.html'],['/main.js','main.js'],['/main.css','main.css']]);
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url||'/',publicOrigin);
   if(url.origin!==publicOrigin){res.writeHead(400);res.end();return}
+  if(/^\/(?:api\/)?jobs(?:\/|$)/.test(url.pathname)){await jobs(req,res,url);return}
   if(url.pathname.startsWith('/api/')){
    const request=new Request(url,{method:req.method,headers:req.headers,...(['GET','HEAD'].includes(req.method||'GET')?{}:{body:req,duplex:'half'})});
-   const response=await api(request);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+   const response=await api(request);
+   const responseHeaders=Object.fromEntries(response.headers);
+   if(response.ok && req.method==='GET' && url.pathname==='/api/work' && process.env.JOBS_DB)responseHeaders['X-Private-Workspace']='/jobs';
+   res.writeHead(response.status,responseHeaders);res.end(Buffer.from(await response.arrayBuffer()));return;
   }
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end();return}
-  const asset=assets.get(url.pathname);if(!asset){res.writeHead(404);res.end();return}
+  const asset=assets.get(url.pathname);if(!asset){res.writeHead(404,{'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','X-Robots-Tag':'noindex, nofollow'});res.end();return}
   const data=await readFile(path.resolve('dist',asset));
   res.writeHead(200,{'Content-Type':types[path.extname(asset)],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});res.end(req.method==='HEAD'?undefined:data);
  }catch{res.writeHead(503,{'Content-Type':'text/plain'});res.end('Service unavailable. Build the UI and check server configuration.');}

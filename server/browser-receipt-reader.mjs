@@ -4,6 +4,7 @@ import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import path from 'node:path';
 import {canonical,digest} from './browser-receipt-storage.mjs';
 import {measureBrowserRuntime} from './browser-runtime-relevance.mjs';
+import {V2,FIXTURE,workflowChecks,boundGoal} from './browser-workflows.mjs';
 
 const ensure=value=>{if(!value)throw new Error('Browser receipt read unavailable');};
 const hash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -34,6 +35,19 @@ function measure(inputs,root){
   try{const bytes=read(root,name);const actual=name==='dist/build-manifest.json'?digest(canonical(JSON.parse(bytes))):digest(bytes);checkedFiles++;if(actual!==expected)changedFiles.push(name);}catch{unavailableFiles.push(name);}
  }
  return {state:changedFiles.length?'stale':unavailableFiles.length?'unknown':'matches_measured_files',scope,measuredAt,checkedFiles,changedFiles:changedFiles.slice(0,10),unavailableFiles:unavailableFiles.slice(0,10)};
+}
+// Named checks are projected only for complete, identity-bound observations.
+function workflowCoverage(receipt,pending,artifacts){
+ const observation=receipt.observations,checks=observation?.checks,required=workflowChecks(receipt.workflow);
+ const recorded=receipt.state==='completed'&&receipt.basis==='local_workflow_observed'&&observation?.workflow===receipt.workflow&&observation?.runId===receipt.runId&&observation?.revision===receipt.revision&&checks&&Object.keys(checks).length===required.length&&required.every(key=>typeof checks[key]==='boolean');
+ let goalVerification;
+ if(receipt.workflow===V2){
+  const binding=recorded?boundGoal({observation,revision:receipt.revision,fixtureHash:receipt.inputs.files[FIXTURE]}):null;
+  const bound=binding&&pending.expectedReviewVersion===binding.reviewVersion&&pending.goalId===binding.goalId&&canonical(binding)===canonical(receipt.goalBinding)&&['goalId','requirementRevision','requirementHash','fixtureHash'].every(key=>binding[key]===pending.goalRequirement?.[key]);
+  const intact=artifacts.length===2&&artifacts.every(a=>a.availability==='hash_matches');
+  goalVerification={state:bound&&intact?(receipt.result==='pass'&&required.every(key=>checks[key])&&Array.isArray(observation.pageErrors)&&observation.pageErrors.length===0?'observed':'failed'):'unknown',binding:bound&&intact?binding:null};
+ }
+ return {goalAcceptance:'not_established',checks:required.map(id=>({id,state:recorded?(checks[id]?'pass':'fail'):'unknown'})),...(goalVerification?{goalVerification}:{})};
 }
 function relation(review,role){return review&&identifier(review.id)&&Number.isInteger(review.version)?{reviewId:review.id,version:review.version,role}:null;}
 function fileRoles(inputs,measurement){
@@ -73,11 +87,11 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
    const measurements=new Map(),runtimeMeasurements=new Map();
    const runs=rows.map(row=>{
     ensure(row.pending.length<=500000&&(!row.receipt||row.receipt.length<=1000000));
-    const pending=JSON.parse(row.pending);ensure(identifier(row.id)&&pending.runId===row.id&&pending.owner===ownerId&&pending.workflow==='isolated_browser_workflow_v1');
+    const pending=JSON.parse(row.pending);ensure(identifier(row.id)&&pending.runId===row.id&&pending.owner===ownerId&&workflowChecks(pending.workflow));
     ensure(hash(pending.inputHash)&&digest(pending.inputs)===pending.inputHash);
     ensure(row.last);const state=JSON.parse(row.last);const base={runId:row.id,workflow:pending.workflow,revision:pending.revision,preparedAt:pending.preparedAt,lastState:state.state,receipt:null,relations:[],measurement:null};
     if(!row.receipt)return base;
-    const receipt=JSON.parse(row.receipt);ensure(hash(row.hash)&&digest(receipt)===row.hash&&state.receiptHash===row.hash&&receipt.runId===row.id&&receipt.revision===pending.revision&&receipt.inputHash===pending.inputHash&&digest(receipt.inputs)===receipt.inputHash&&receipt.authorizationHash===pending.authorizationHash);
+    const receipt=JSON.parse(row.receipt);ensure(hash(row.hash)&&digest(receipt)===row.hash&&state.receiptHash===row.hash&&receipt.runId===row.id&&receipt.workflow===pending.workflow&&receipt.revision===pending.revision&&receipt.inputHash===pending.inputHash&&digest(receipt.inputs)===receipt.inputHash&&receipt.authorizationHash===pending.authorizationHash);
     ensure(['completed','outcome_unknown','not_started'].includes(receipt.state)&&['pass','fail','gap'].includes(receipt.result)&&['local_workflow_observed','local_workflow_incomplete'].includes(receipt.basis));
     ensure(receipt.scope==='synthetic_local_browser_only'&&digest(receipt.environment)===receipt.environmentFingerprint);
     if(!measurements.has(receipt.inputHash)){
@@ -91,7 +105,7 @@ export function createBrowserReceiptReader({ledger,ownerId,measurementRoot,runti
      let availability='unavailable';try{availability=digest(read(root,'artifacts/'+row.id+'/'+name))===artifact.sha256?'hash_matches':'changed';}catch{}
      return {name,sha256:artifact.sha256,size:artifact.size,availability};
     });
-    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,artifacts}};
+    return {...base,measurement:measurements.get(receipt.inputHash),runtimeRelevance:runtimeMeasurements.get(runtimeKey),relations:[relation(receipt.observations?.current,'target'),relation(receipt.observations?.historical,'historical'),relation(receipt.partial?.review,'partial')].filter(Boolean),receipt:{hash:row.hash,state:receipt.state,result:receipt.result,basis:receipt.basis,scope:receipt.scope,recordedAt:receipt.recordedAt,revision:receipt.revision,inputHash:receipt.inputHash,environmentFingerprint:receipt.environmentFingerprint,interrupted:receipt.interrupted,resourcesConfirmed:receipt.resourcesConfirmed,integrityIssue:receipt.integrityIssue,workflowCoverage:workflowCoverage(receipt,pending,artifacts),artifacts}};
    });
    return {status:'available',total,runs,page};
   }finally{db.close();}
