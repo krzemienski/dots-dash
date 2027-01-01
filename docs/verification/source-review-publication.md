@@ -62,6 +62,8 @@ Existing default-off capabilities and fail-closed authentication remain intact.
 No production migration, merge or deployment was performed. Migration of existing
 owner databases requires separate backup and compatibility acceptance.
 
+Subsequent source work implemented [owner-reported retained-selection review](../OWNER_REVIEW_REPORTS.md) with per-item assertions and a reported contiguous prefix. This receipt history is separate from certified source processing; it does not change the outcome of the observation ledger above. The [current evidence-order guide](../build-package/16-source-coverage-checkpoints.md#current-implementation-boundary) distinguishes the existing surfaces from the remaining A1–A8 gate.
+
 Next bounded implementation: define an owner-scoped source-admission evidence
 contract separating documented route, scoped authorization, observed bytes,
 sanitized selection, snapshot binding and contiguous processed coverage. Reject
