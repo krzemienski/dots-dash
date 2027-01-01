@@ -9,6 +9,35 @@ access, observed-byte evidence, snapshot-derived parsing or contiguous progress.
 The broader source-admission matrix and A1–A8 below remain partly design-only;
 the new selection workflow is not proof those full scenarios passed.
 
+## Current implementation boundary
+
+The original proposal below is historical. The current source also implements
+[owner-reported retained-selection review](../OWNER_REVIEW_REPORTS.md): a separate,
+default-off endpoint, explicit companion migration, normalized-export manifest,
+per-item review assertions, append-only corrections, and a contiguous **reported**
+review prefix. It is not the proposed source-processing checkpoint and does not
+establish original-source access or completed remediation.
+
+Use the following evidence order when deciding whether work is missing, drifted,
+or verified. Do not turn an earlier receipt into proof of a later step.
+
+| Operator question | Current surface | Remaining evidence gap |
+| --- | --- | --- |
+| Which source and time range were selected? | [Inventory and access observations](../SOURCE_INVENTORY.md) | No original-provider transcript reader or independently verified authorization. |
+| Which records entered the review? | [Selected-record admission](../SELECTED_RECORD_ADMISSION.md) and [snapshot associations](../SNAPSHOT_REVIEW_IMPLEMENTATION.md) | Supplied attribution and binding are assertions, not observed source bytes. |
+| Which retained records has the owner reviewed? | [Owner review reports](../OWNER_REVIEW_REPORTS.md) | Reported prefix is not certified processing coverage; unknown original coverage remains unknown. |
+| Which goal, drift finding and next action are linked? | [Session review](../SESSION_REVIEW.md) and [derived remediation context](../DERIVED_REMEDIATION_CONTEXT.md) | Historical drafts supply no execution authority; an unresolved finding is not a completed fix. |
+| What outcome was exercised? | [Owned browser receipts](../BROWSER_RECEIPT_DASHBOARD.md) and [runtime relevance](../BROWSER_RUNTIME_RELEVANCE.md) | Scope and revision must match; a checksum, selected checklist or passing local run cannot certify the intended live behavior. |
+
+The next independent gate remains A1–A8: an authorized source-admission contract
+with explicit route, authorization, observed read, selected bytes, snapshot and
+processor evidence. Keep it separate from the existing owner-review prefix;
+prove the real operator workflow before wiring an original-source reader. See
+[scoped historical verification](../verification/source-review-publication.md)
+and [owner-review acceptance](../OWNER_REVIEW_REPORTS.md). No source access,
+production migration, provider execution or current deployment follows from this
+source documentation.
+
 Original proposal baseline: `799a9c2baf25285f9cd2e7fdb4bd8e6f856dc70f`.
 The original model and source observations below describe that baseline.
 Subsequent [inventory/access persistence](../SOURCE_INVENTORY.md),
